@@ -23,7 +23,7 @@ from pathlib import Path
 MANTISSA_PIP_NAME = "mantissa-core"
 
 # Minimum engine release for the primitives this family relies on.
-MANTISSA_MIN_VERSION = "0.2.1"
+MANTISSA_MIN_VERSION = "0.2.3"
 
 # Sibling checkout when this repo lives next to mantissa/:
 #   <parent>/mantissa-nn/mantissa_nn/_engine.py  ->  <parent>/mantissa/python
@@ -39,7 +39,11 @@ def load_mantissa():
     """
     try:
         import mantissa
-        return mantissa
+        # A directory called mantissa/ on the path (the engine's own checkout,
+        # say) also imports, as an empty namespace package.
+        if hasattr(mantissa, "Mantissa"):
+            return mantissa
+        del sys.modules["mantissa"]
     except ImportError:
         pass
     # The checkout ships either a module (mantissa.py) or a package
