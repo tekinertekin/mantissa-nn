@@ -34,7 +34,12 @@ from mantissa_nn import layers
 from mantissa_nn._engine import engine     # the shared mantissa.Mantissa
 ```
 
-The default compute path is the mantissa C engine (>= 0.2.1); `backend="numpy"`
+A layer's `forward(X, backend)` keeps what `backward` will need;
+`forward(X, backend, train=False)` keeps nothing. Scratch memory is one block per
+purpose, sized for the largest batch, and `layers.share_scratch(stack)` lets the
+layers of a model reuse each other's.
+
+The default compute path is the mantissa C engine (>= 0.2.3); `backend="numpy"`
 in the model packages selects the pure-numpy reference implementation.
 
 ## The mantissa family
