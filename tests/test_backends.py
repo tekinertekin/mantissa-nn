@@ -134,3 +134,15 @@ def test_sgd_update_in_place():
     dW = np.full(6, 2.0, dtype=np.float32)
     B.sgd_update(W, dW, 6, 0.5)
     assert np.allclose(W, 0.0)
+
+
+def test_maxpool2d_nan_and_no_argmax():
+    X = np.arange(16, dtype=np.float32).reshape(1, 1, 4, 4)
+    X[0, 0, 0, 1] = np.nan
+    Y, A = np.empty((1, 1, 2, 2), np.float32), np.empty((1, 1, 2, 2), np.int32)
+    B.maxpool2d(X, Y, A, 1, 1, 4, 4, 2, 2)
+    assert np.isnan(Y[0, 0, 0, 0]) and A[0, 0, 0, 0] == 1
+    assert Y[0, 0, 1, 1] == 15.0
+    Y2 = np.empty_like(Y)
+    B.maxpool2d(X, Y2, None, 1, 1, 4, 4, 2, 2)
+    assert np.array_equal(Y, Y2, equal_nan=True)

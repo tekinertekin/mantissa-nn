@@ -112,10 +112,14 @@ def conv2d_backward(X, K, Z, dY, dK, db, dX, n, in_c, in_h, in_w,
 
 
 def maxpool2d(X, Y, argmax, n, c, in_h, in_w, pool, stride):
+    """The first maximum wins a tie and a nan wins over any number, as in the
+    engine. argmax may be None when no backward pass follows."""
     oh = (in_h - pool) // stride + 1     # floor semantics: ragged edge dropped
     ow = (in_w - pool) // stride + 1
     Xv = X.reshape(n, c, in_h, in_w)
     Yv = Y.reshape(n, c, oh, ow)
+    if argmax is None:
+        argmax = np.empty(Yv.shape, dtype=np.int32)
     Av = argmax.reshape(n, c, oh, ow)
     rows = (np.arange(oh) * stride)[:, None]
     cols = (np.arange(ow) * stride)[None, :]
@@ -127,7 +131,7 @@ def maxpool2d(X, Y, argmax, n, c, in_h, in_w, pool, stride):
                 Yv[...] = v
                 Av[...] = flat
             else:
-                m = v > Yv
+                m = (v > Yv) | (np.isnan(v) & ~np.isnan(Yv))
                 np.copyto(Yv, v, where=m)
                 np.copyto(Av, np.broadcast_to(flat, Av.shape), where=m)
     return Y
