@@ -38,7 +38,8 @@ import numpy as np
 
 from . import _numpy_backend as _ids
 
-__all__ = ["Layer", "Dense", "Flatten", "Scratch", "share_scratch"]
+__all__ = ["Layer", "Dense", "Flatten", "Scratch", "share_scratch",
+           "forget_momentum"]
 
 _ACT_IDS = {
     "identity": _ids.IDENTITY,
@@ -114,15 +115,23 @@ def share_scratch(layers) -> None:
         turn = 1 - turn
 
 
+def forget_momentum(layers) -> None:
+    """Drop every layer's velocity: the next step starts from rest."""
+    for layer in layers:
+        layer._velocity.clear()
+
+
 class Layer:
     """Base: build(in_shape, rng) -> out_shape; forward/backward/step."""
 
     is_view = False     # True: output is the input's own memory, reshaped
+    params = ()         # names of the trained arrays; the gradient of W is dW
 
     def __init__(self):
         self._y, self._z = Scratch(), Scratch()
         self._dx, self._infer = Scratch(), Scratch()
         self._X = None              # input of the last training forward
+        self._velocity = {}
         self.in_shape = None
         self.out_shape = None
 
@@ -130,10 +139,23 @@ class Layer:
         raise NotImplementedError
 
     def param_count(self) -> int:
-        return 0
+        return sum(getattr(self, name).size for name in self.params)
 
-    def step(self, backend, lr: float) -> None:
-        """Plain SGD on this layer's parameters (no-op for layers without)."""
+    def step(self, backend, lr: float, momentum: float = 0.0) -> None:
+        """SGD on this layer's parameters: v = momentum * v + dW, W -= lr * v
+        (Polyak, 1964, as PyTorch writes it). The
+        velocities double the parameter memory and exist only if momentum does.
+        """
+        for name in self.params:
+            W, update = getattr(self, name), getattr(self, "d" + name)
+            if momentum:
+                v = self._velocity.get(name)
+                if v is None:
+                    v = self._velocity[name] = np.zeros_like(W)
+                v *= momentum
+                v += update
+                update = v
+            backend.sgd_update(W, update, W.size, lr)
 
     def _outputs(self, X, train: bool):
         """(Z, Y) buffers for a layer with an activation; Z is None when nothing
@@ -185,6 +207,8 @@ class Dense(Layer):
     default identity activation emits logits; softmax lives in the loss.
     """
 
+    params = ("W", "b")
+
     def __init__(self, units: int, act: str = "identity"):
         super().__init__()
         self.units = int(units)
@@ -204,9 +228,6 @@ class Dense(Layer):
         self.out_shape = (self.units,)
         return self.out_shape
 
-    def param_count(self) -> int:
-        return self.W.size + self.b.size
-
     def forward(self, X, backend, train: bool = True):
         Z, Y = self._outputs(X, train)
         backend.linear_forward_batch(self.W, X, self.b, Z, Y, X.shape[0],
@@ -220,7 +241,3 @@ class Dense(Layer):
         backend.linear_backward_batch(self.W, X, Z, dY, self.dW, self.db, dX,
                                       n, self.units, self.in_shape[0], self.act)
         return dX
-
-    def step(self, backend, lr):
-        backend.sgd_update(self.W, self.dW, self.W.size, lr)
-        backend.sgd_update(self.b, self.db, self.b.size, lr)

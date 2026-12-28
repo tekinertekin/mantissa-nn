@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from mantissa_nn import _numpy_backend as B
-from mantissa_nn.layers import Dense, Flatten, Layer, share_scratch
+from mantissa_nn.layers import (Dense, Flatten, Layer, forget_momentum,
+                                share_scratch)
 
 
 def _built(layer, in_shape, seed=0):
@@ -129,3 +130,27 @@ def test_shared_scratch_gives_the_same_gradients():
 def test_layer_base_is_abstract():
     with pytest.raises(NotImplementedError):
         Layer().build((3,), np.random.default_rng(0))
+
+
+def test_momentum_follows_the_formula():
+    d = _built(Dense(3), (4,))
+    W, v = d.W.copy(), np.zeros_like(d.W)
+    for seed in range(3):
+        d.dW[...] = _data(3, 4, seed)
+        d.db[...] = 0
+        d.step(B, 0.1, momentum=0.9)
+        v = 0.9 * v + d.dW
+        W -= 0.1 * v
+    assert np.allclose(d.W, W, rtol=1e-5)
+    forget_momentum([d])
+    before = d.W.copy()
+    d.step(B, 0.1, momentum=0.9)                 # from rest: a plain step
+    assert np.allclose(d.W, before - 0.1 * d.dW, rtol=1e-5)
+
+
+def test_no_momentum_no_velocity():
+    d = _built(Dense(3), (4,))
+    d.dW[...], d.db[...] = 1, 1
+    d.step(B, 0.1)
+    assert not d._velocity
+    assert d.param_count() == 15
