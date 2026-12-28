@@ -1,10 +1,12 @@
 """Shape propagation and scratch reuse for the base layers (Dense, Flatten).
 All on the numpy backend — no engine needed."""
+import weakref
+
 import numpy as np
 import pytest
 
 from mantissa_nn import _numpy_backend as B
-from mantissa_nn.layers import Dense, Flatten, Layer
+from mantissa_nn.layers import Dense, Flatten, Layer, share_scratch
 
 
 def _built(layer, in_shape, seed=0):
@@ -45,14 +47,83 @@ def test_dense_rejects_bad_activation():
         Dense(4, act="softmax")
 
 
+def _data(n, d, seed=5):
+    return np.random.default_rng(seed).normal(size=(n, d)).astype(np.float32)
+
+
 def test_scratch_reused_across_batches():
-    # Design requirement: Z/Y/grad buffers allocated once per batch shape.
     d = _built(Dense(6), (8,))
-    X = np.random.default_rng(5).normal(size=(6, 8)).astype(np.float32)
-    assert d.forward(X, B) is d.forward(X, B)          # same Y buffer
-    g1 = d.backward(d._scratch[6]["Y"], B)
-    g2 = d.backward(d._scratch[6]["Y"], B)
-    assert g1 is g2                                    # same dX buffer
+    X = _data(6, 8)
+    Y = d.forward(X, B)
+    assert d.forward(X, B) is Y                        # same Y buffer
+    assert d.backward(Y, B) is d.backward(Y, B)        # same dX buffer
+
+
+def test_smaller_batches_use_the_same_memory():
+    d = _built(Dense(6, act="tanh"), (8,))
+    big = d.forward(_data(32, 8), B)
+    held = d._y.nbytes + d._z.nbytes
+    for n in range(1, 32):
+        assert np.shares_memory(d.forward(_data(n, 8), B), big)
+    assert d._y.nbytes + d._z.nbytes == held
+
+
+@pytest.mark.parametrize("act", ["identity", "relu", "tanh", "sigmoid"])
+def test_gradient_does_not_depend_on_which_buffer_is_kept(act):
+    d = _built(Dense(6, act=act), (8,))
+    X, dY = _data(5, 8), _data(5, 6, seed=9)
+    Z, Y = np.empty((5, 6), np.float32), np.empty((5, 6), np.float32)
+    B.linear_forward_batch(d.W, X, d.b, Z, Y, 5, 6, 8, d.act)
+    dW, db, dX = np.empty_like(d.W), np.empty_like(d.b), np.empty_like(X)
+    B.linear_backward_batch(d.W, X, Z, dY, dW, db, dX, 5, 6, 8, d.act)
+
+    assert np.array_equal(d.forward(X, B), Y)
+    assert np.array_equal(d.backward(dY, B), dX)
+    assert np.array_equal(d.dW, dW) and np.array_equal(d.db, db)
+    assert (d._z.nbytes == 0) == (act in ("identity", "relu"))
+
+
+def test_inference_keeps_nothing():
+    d = _built(Dense(6, act="tanh"), (8,))
+    X = _data(4, 8)
+    want = d.forward(X, B).copy()
+    ref = weakref.ref(X)
+    assert np.array_equal(d.forward(X, B, train=False), want)
+    del X
+    assert ref() is None
+    with pytest.raises(RuntimeError, match="forward"):
+        d.backward(want, B)
+
+
+def test_backward_rejects_another_batch_size():
+    d = _built(Dense(6), (8,))
+    d.forward(_data(4, 8), B)
+    with pytest.raises(ValueError, match="last forward had 4"):
+        d.backward(_data(3, 6), B)
+
+
+def test_shared_scratch_gives_the_same_gradients():
+    def run(shared):
+        layers = [Dense(7, act="relu"), Dense(5, act="tanh"), Flatten(),
+                  Dense(9, act="relu"), Dense(3)]
+        rng, shape = np.random.default_rng(1), (6,)
+        for l in layers:
+            shape = l.build(shape, rng)
+        if shared:
+            share_scratch(layers)
+        out = X = _data(8, 6)
+        for l in layers:
+            out = l.forward(out, B)
+        grad = out.copy()
+        for l in reversed(layers):
+            grad = l.backward(grad, B)
+        infer = X
+        for l in layers:
+            infer = l.forward(infer, B, train=False)
+        return [l.dW for l in layers if hasattr(l, "dW")] + [grad, infer]
+
+    for a, b in zip(run(False), run(True)):
+        assert np.array_equal(a, b)
 
 
 def test_layer_base_is_abstract():

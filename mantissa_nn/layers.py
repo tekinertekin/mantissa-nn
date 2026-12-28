@@ -10,12 +10,19 @@ Layers own their parameters as float32 numpy arrays and are backend-agnostic:
 instance or the :mod:`mantissa_nn._numpy_backend` module — identical call
 signatures) and hand it caller-allocated buffers.
 
-Memory design requirement: a layer allocates its Z/Y/gradient scratch ONCE
-per batch shape and reuses it across batches and epochs. Scratch is keyed by
-batch size in a small dict (a training run sees at most two sizes: the full
-mini-batch and the epoch tail), so steady-state training does zero per-batch
-allocation in the layers. Parameter gradients (dW/db) are allocated once at
-build time.
+Memory: scratch is a :class:`Scratch` per purpose -- one block, as large as the
+largest batch seen, with smaller batches (the epoch tail) getting a view of it.
+Steady-state training allocates nothing.
+
+- Z is kept only when the gradient needs it. For relu and identity it does not:
+  y > 0 exactly when z > 0, so the backward pass is handed Y instead.
+- ``forward(..., train=False)`` keeps neither the input nor anything else a
+  backward pass would want.
+- :func:`share_scratch` lets the layers of one model take turns on two input
+  gradient buffers and two inference buffers, since each is read only by the
+  next layer. Models call it from build().
+
+Parameter gradients (dW/db) are allocated once at build time.
 
 Initialization (seeded via the rng handed to ``build``):
 - relu -> He normal, std = sqrt(2/fan_in) (He, Zhang, Ren & Sun, 2015,
@@ -31,7 +38,7 @@ import numpy as np
 
 from . import _numpy_backend as _ids
 
-__all__ = ["Layer", "Dense", "Flatten"]
+__all__ = ["Layer", "Dense", "Flatten", "Scratch", "share_scratch"]
 
 _ACT_IDS = {
     "identity": _ids.IDENTITY,
@@ -56,11 +63,66 @@ def _init_weights(rng, shape, fan_in, fan_out, act_id):
     return np.ascontiguousarray(w, dtype=np.float32)
 
 
+def _grad_reads_z(act_id: int) -> bool:
+    """False when act'(z) can be read off y = act(z)."""
+    return act_id not in (_ids.IDENTITY, _ids.RELU)
+
+
+class Scratch:
+    """One reusable block of memory, handed out as arrays of any shape.
+
+    The block grows to the largest request and never shrinks. Views are kept so
+    that asking for the same shape returns the same object: the engine's Session
+    looks pointers up by identity.
+    """
+
+    _MAX_VIEWS = 16
+
+    def __init__(self, dtype=np.float32):
+        self._dtype = dtype
+        self._block = None
+        self._views = {}
+
+    def get(self, shape):
+        view = self._views.get(shape)
+        if view is None:
+            size = int(np.prod(shape))
+            if self._block is None or self._block.size < size:
+                self._block = np.empty(size, dtype=self._dtype)
+                self._views.clear()
+            elif len(self._views) >= self._MAX_VIEWS:
+                self._views.clear()
+            view = self._views[shape] = self._block[:size].reshape(shape)
+        return view
+
+    @property
+    def nbytes(self) -> int:
+        return 0 if self._block is None else self._block.nbytes
+
+
+def share_scratch(layers) -> None:
+    """Let consecutive layers alternate between two input-gradient buffers and
+    two inference buffers. Layers that only reshape pass their input through, so
+    they do not take a turn."""
+    dx = Scratch(), Scratch()
+    infer = Scratch(), Scratch()
+    turn = 0
+    for layer in layers:
+        if layer.is_view:
+            continue
+        layer._dx, layer._infer = dx[turn], infer[turn]
+        turn = 1 - turn
+
+
 class Layer:
     """Base: build(in_shape, rng) -> out_shape; forward/backward/step."""
 
+    is_view = False     # True: output is the input's own memory, reshaped
+
     def __init__(self):
-        self._scratch = {}          # batch size -> dict of reused buffers
+        self._y, self._z = Scratch(), Scratch()
+        self._dx, self._infer = Scratch(), Scratch()
+        self._X = None              # input of the last training forward
         self.in_shape = None
         self.out_shape = None
 
@@ -73,26 +135,43 @@ class Layer:
     def step(self, backend, lr: float) -> None:
         """Plain SGD on this layer's parameters (no-op for layers without)."""
 
-    def _bufs(self, n):
-        b = self._scratch.get(n)
-        if b is None:
-            b = self._scratch[n] = self._alloc(n)
-        return b
+    def _outputs(self, X, train: bool):
+        """(Z, Y) buffers for a layer with an activation; Z is None when nothing
+        will read it."""
+        shape = (X.shape[0],) + self.out_shape
+        if not train:
+            self._X = None
+            return None, self._infer.get(shape)
+        self._X = X
+        Z = self._z.get(shape) if _grad_reads_z(self.act) else None
+        return Z, self._y.get(shape)
 
-    def _alloc(self, n):
-        return {}
+    def _saved(self, dY):
+        """(X, Z) from the last training forward, for backward(). Z is really Y
+        when the gradient can be read off it."""
+        if self._X is None:
+            raise RuntimeError(f"{type(self).__name__}.backward() needs a "
+                               f"forward(train=True) first")
+        n = self._X.shape[0]
+        if dY.shape[0] != n:
+            raise ValueError(f"{type(self).__name__}.backward(): got {dY.shape[0]} "
+                             f"rows, the last forward had {n}")
+        keep = self._z if _grad_reads_z(self.act) else self._y
+        return self._X, keep.get((n,) + self.out_shape)
 
 
 class Flatten(Layer):
     """(n, c, h, w) -> (n, c*h*w). Pure reshape of contiguous buffers — a
     view both ways, no copies, no scratch."""
 
+    is_view = True
+
     def build(self, in_shape, rng):
         self.in_shape = tuple(in_shape)
         self.out_shape = (int(np.prod(in_shape)),)
         return self.out_shape
 
-    def forward(self, X, backend):
+    def forward(self, X, backend, train: bool = True):
         return X.reshape(X.shape[0], -1)
 
     def backward(self, dY, backend, need_dx: bool = True):
@@ -128,25 +207,17 @@ class Dense(Layer):
     def param_count(self) -> int:
         return self.W.size + self.b.size
 
-    def _alloc(self, n):
-        return {"Z": np.empty((n, self.units), dtype=np.float32),
-                "Y": np.empty((n, self.units), dtype=np.float32),
-                "dX": np.empty((n, self.in_shape[0]), dtype=np.float32)}
-
-    def forward(self, X, backend):
-        n = X.shape[0]
-        s = self._bufs(n)
-        self._X = X
-        backend.linear_forward_batch(self.W, X, self.b, s["Z"], s["Y"],
-                                     n, self.units, self.in_shape[0], self.act)
-        return s["Y"]
+    def forward(self, X, backend, train: bool = True):
+        Z, Y = self._outputs(X, train)
+        backend.linear_forward_batch(self.W, X, self.b, Z, Y, X.shape[0],
+                                     self.units, self.in_shape[0], self.act)
+        return Y
 
     def backward(self, dY, backend, need_dx: bool = True):
-        n = dY.shape[0]
-        s = self._bufs(n)
-        dX = s["dX"] if need_dx else None
-        backend.linear_backward_batch(self.W, self._X, s["Z"], dY,
-                                      self.dW, self.db, dX,
+        X, Z = self._saved(dY)
+        n = X.shape[0]
+        dX = self._dx.get((n,) + self.in_shape) if need_dx else None
+        backend.linear_backward_batch(self.W, X, Z, dY, self.dW, self.db, dX,
                                       n, self.units, self.in_shape[0], self.act)
         return dX
 
