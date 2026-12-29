@@ -4,6 +4,8 @@ An optimizer is made once per ``fit`` and dropped afterwards, state included.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from .layers import forget_momentum
@@ -53,7 +55,8 @@ class Adam:
     def step(self, backend) -> None:
         self._t += 1
         rate = self.lr / (1 - self.BETA1 ** self._t)
-        unbias = 1 / np.sqrt(1 - self.BETA2 ** self._t)
+        # math, not np: a np.float64 would turn every chunk into float64 and back
+        unbias = 1 / math.sqrt(1 - self.BETA2 ** self._t)
         for arrays in self._state:
             for start in range(0, arrays[0].size, self._CHUNK):
                 W, g, mean, square = (a[start:start + self._CHUNK] for a in arrays)
