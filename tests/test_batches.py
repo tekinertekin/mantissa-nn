@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from mantissa_nn import _numpy_backend as B
-from mantissa_nn.batches import as_samples, check_finite, gather, infer
+from mantissa_nn.batches import as_samples, check_diverged, check_finite, gather, infer
 from mantissa_nn.layers import Dense, Flatten
 
 U8 = np.random.default_rng(0).integers(0, 256, size=(20, 1, 4, 4), dtype=np.uint8)
@@ -45,3 +45,14 @@ def test_infer_does_not_depend_on_chunk_or_dtype(chunk):
     assert np.allclose(infer(layers, F32, (3,), B, chunk), want, rtol=1e-5)
     assert np.array_equal(infer(layers, U8, (3,), B, chunk),
                           infer(layers, F32, (3,), B, chunk))
+
+
+def test_check_diverged_looks_at_loss_and_parameters():
+    layer = Dense(2)
+    layer.build((3,), np.random.default_rng(0))
+    check_diverged(0.5, [Flatten(), layer], 0.1)
+    with pytest.raises(ValueError, match="diverged: lr=0.1"):
+        check_diverged(np.nan, [layer], 0.1)
+    layer.b[1] = np.inf
+    with pytest.raises(ValueError, match="diverged"):
+        check_diverged(0.5, [layer], 0.1)

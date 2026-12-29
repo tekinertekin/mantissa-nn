@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["as_samples", "check_finite", "gather", "infer"]
+__all__ = ["as_samples", "check_diverged", "check_finite", "gather", "infer"]
 
 
 def as_samples(X, uint8_images: bool = False):
@@ -31,6 +31,15 @@ def check_finite(X, name: str = "X") -> None:
         bad = np.argwhere(~np.isfinite(X))[0]
         raise ValueError(f"{name} contains nan or infinity, first at index "
                          f"{tuple(int(i) for i in bad)}")
+
+
+def check_diverged(loss, layers, lr) -> None:
+    """Raise ValueError if an epoch left a nan or an infinity in the loss or in
+    a parameter. The loss alone would miss the update after the last batch."""
+    params = (getattr(layer, name) for layer in layers for name in layer.params)
+    if not np.isfinite(loss) or not all(np.isfinite(p).all() for p in params):
+        raise ValueError(f"training diverged: lr={lr:g} is too large for this "
+                         "model and data; lower it or scale X")
 
 
 def gather(X, idx, out):
