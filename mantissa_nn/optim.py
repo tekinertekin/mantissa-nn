@@ -90,5 +90,6 @@ def make_optimizer(name: str, layers, lr: float, momentum: float = 0.0):
     if name == "adam":
         if momentum:
             raise ValueError("momentum is for optimizer='sgd'; Adam has its own")
+        forget_momentum(layers)              # an interrupted fit may have left some
         return Adam(layers, lr)
     raise ValueError(f"optimizer must be 'sgd' or 'adam', got {name!r}")

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from mantissa_nn import _numpy_backend as B
+from mantissa_nn._engine import engine
 from mantissa_nn.layers import Dense
 from mantissa_nn.optim import SGD, Adam, make_optimizer
 
@@ -38,19 +39,29 @@ def test_adams_first_step_is_the_learning_rate():
     np.testing.assert_allclose(before - d.W, 0.01 * np.sign(d.dW), rtol=1e-3)
 
 
-def test_sgd_is_layer_step():
+@pytest.mark.parametrize("backend", [B, engine().session()])
+@pytest.mark.parametrize("momentum", [0.0, 0.9])
+def test_sgd_is_layer_step(backend, momentum):
     a, b = dense(), dense()
-    opt = SGD([a], 0.1, momentum=0.9)
+    opt = SGD([a], 0.1, momentum)
     for _ in range(3):
         for d in (a, b):
             d.dW[...] = d.W
             d.db[...] = 1
-        opt.step(B)
-        b.step(B, 0.1, momentum=0.9)
+        opt.step(backend)
+        b.step(backend, 0.1, momentum)
     np.testing.assert_array_equal(a.W, b.W)
     np.testing.assert_array_equal(a.b, b.b)
     opt.close()
     assert not a._velocity
+
+
+def test_an_interrupted_fit_leaves_no_velocity():
+    d = dense()
+    d.dW[...], d.db[...] = 1, 1
+    SGD([d], 0.1, momentum=0.9).step(B)          # and no close()
+    make_optimizer("adam", [d], 0.001)
+    assert not d._velocity
 
 
 def test_make_optimizer_checks_its_arguments():
