@@ -17,6 +17,8 @@ buffers are float32, gradient-check tests pass float64 for tight tolerances.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 # Activation ids — must match mantissa's include/activations.h.
@@ -193,3 +195,34 @@ def sgd_update(W, dW, n, lr):
 def sgd_update_list(Ws, dWs, lr):
     for W, dW in zip(Ws, dWs):
         sgd_update(W, dW, W.size, lr)
+
+
+def momentum_update(W, dW, v, n, lr, momentum):
+    v *= momentum
+    v += dW
+    sgd_update(W, v, n, lr)
+
+
+def adam_update(W, dW, mean, square, n, step, lr, beta1=0.9, beta2=0.999, eps=1e-8):
+    """In pieces that fit in cache, which also keeps the temporaries small."""
+    chunk = 1 << 13
+    rate = lr / (1 - beta1 ** step)
+    # math, not np: a np.float64 would turn every piece into float64 and back
+    unbias = 1 / math.sqrt(1 - beta2 ** step)
+    a_, b_ = np.empty(chunk, W.dtype), np.empty(chunk, W.dtype)
+    arrays = [x.reshape(-1) for x in (W, dW, mean, square)]
+    for start in range(0, n, chunk):
+        w, g, m, s = (x[start:start + chunk] for x in arrays)
+        a, b = a_[:w.size], b_[:w.size]
+        m *= beta1
+        m += np.multiply(g, 1 - beta1, out=a)
+        s *= beta2
+        np.multiply(g, g, out=a)
+        a *= 1 - beta2
+        s += a
+        np.sqrt(s, out=b)
+        b *= unbias
+        b += eps
+        np.multiply(m, rate, out=a)
+        a /= b
+        w -= a

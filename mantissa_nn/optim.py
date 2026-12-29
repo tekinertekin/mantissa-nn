@@ -4,8 +4,6 @@ An optimizer is made once per ``fit`` and dropped afterwards, state included.
 """
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 from .layers import forget_momentum
@@ -66,45 +64,25 @@ class Adam:
     Algorithm 1 with its default constants.
 
     Keeps two running averages per parameter, so the parameters take three times
-    their memory while training. Works through each array in pieces that fit in
-    cache, which also keeps the temporaries small.
+    their memory while training.
     """
 
     BETA1, BETA2, EPS = 0.9, 0.999, 1e-8
-    _CHUNK = 1 << 13
 
     def __init__(self, layers, lr: float, steps: int | None = None):
         self._rate = _Rate(lr, steps)
-        self._state = []
+        self._state = []                         # (W, dW, mean, square)
         for layer in layers:
             for name in layer.params:
                 W = getattr(layer, name)
-                self._state.append((W.reshape(-1), getattr(layer, "d" + name).reshape(-1),
-                                    np.zeros(W.size, np.float32), np.zeros(W.size, np.float32)))
-        self._a = np.empty(self._CHUNK, np.float32)
-        self._b = np.empty(self._CHUNK, np.float32)
+                self._state.append((W, getattr(layer, "d" + name),
+                                    np.zeros_like(W), np.zeros_like(W)))
 
     def step(self, backend) -> None:
-        lr, t = self._rate.next(), self._rate.taken
-        rate = lr / (1 - self.BETA1 ** t)
-        # math, not np: a np.float64 would turn every chunk into float64 and back
-        unbias = 1 / math.sqrt(1 - self.BETA2 ** t)
-        for arrays in self._state:
-            for start in range(0, arrays[0].size, self._CHUNK):
-                W, g, mean, square = (a[start:start + self._CHUNK] for a in arrays)
-                a, b = self._a[:W.size], self._b[:W.size]
-                mean *= self.BETA1
-                mean += np.multiply(g, 1 - self.BETA1, out=a)
-                square *= self.BETA2
-                np.multiply(g, g, out=a)
-                a *= 1 - self.BETA2
-                square += a
-                np.sqrt(square, out=b)
-                b *= unbias
-                b += self.EPS
-                np.multiply(mean, rate, out=a)
-                a /= b
-                W -= a
+        lr = self._rate.next()
+        for W, dW, mean, square in self._state:
+            backend.adam_update(W, dW, mean, square, W.size, self._rate.taken, lr,
+                                self.BETA1, self.BETA2, self.EPS)
 
     def close(self) -> None:
         self._state.clear()

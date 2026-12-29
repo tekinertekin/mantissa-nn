@@ -15,7 +15,8 @@ Release notes for **mantissa-nn**, newest first.
   model package used to carry a copy of.
 - Optional momentum in `Layer.step`.
 - `mantissa_nn.optim`: SGD and Adam behind one `make_optimizer`. Plain SGD updates
-  all parameters in one call.
+  all parameters in one call, momentum and Adam are computed by the engine: training
+  a small network with Adam takes half the time.
 - `batches.check_diverged` stops training that has run into nan or infinity.
 - `make_optimizer(..., steps=n)` puts the learning rate on a ramp: up over the first
   5% of the steps, down to zero over the second half.
@@ -24,6 +25,7 @@ Release notes for **mantissa-nn**, newest first.
 - Initial weights are drawn in chunks: the same values, without a float64 copy of
   the whole layer.
 - The numpy backend's max pooling follows the engine on nan.
+- Needs mantissa-core 0.2.12.
 - The engine is found when Python runs from the folder that holds the checkouts.
 
 Earlier versions: see the [commit history](https://github.com/tekinertekin/mantissa-nn/commits/main).

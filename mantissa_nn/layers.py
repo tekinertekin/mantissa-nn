@@ -158,15 +158,14 @@ class Layer:
         velocities double the parameter memory and exist only if momentum does.
         """
         for name in self.params:
-            W, update = getattr(self, name), getattr(self, "d" + name)
-            if momentum:
-                v = self._velocity.get(name)
-                if v is None:
-                    v = self._velocity[name] = np.zeros_like(W)
-                v *= momentum
-                v += update
-                update = v
-            backend.sgd_update(W, update, W.size, lr)
+            W, dW = getattr(self, name), getattr(self, "d" + name)
+            if not momentum:
+                backend.sgd_update(W, dW, W.size, lr)
+                continue
+            v = self._velocity.get(name)
+            if v is None:
+                v = self._velocity[name] = np.zeros_like(W)
+            backend.momentum_update(W, dW, v, W.size, lr, momentum)
 
     def _outputs(self, X, train: bool):
         """(Z, Y) buffers for a layer with an activation; Z is None when nothing

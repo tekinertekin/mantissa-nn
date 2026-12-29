@@ -13,7 +13,8 @@ def dense(units=3, inputs=4):
     return d
 
 
-def test_adam_follows_the_paper():
+@pytest.mark.parametrize("backend", [B, engine().session()])
+def test_adam_follows_the_paper(backend):
     d = dense(200, 100)                          # more than one chunk
     rng = np.random.default_rng(1)
     W, m, v = d.W.astype(np.float64), 0.0, 0.0
@@ -25,7 +26,7 @@ def test_adam_follows_the_paper():
         m = 0.9 * m + 0.1 * g
         v = 0.999 * v + 0.001 * g * g
         W -= 0.01 * (m / (1 - 0.9 ** t)) / (np.sqrt(v / (1 - 0.999 ** t)) + 1e-8)
-        opt.step(B)
+        opt.step(backend)
     np.testing.assert_allclose(d.W, W, atol=1e-5)
     assert not d.b.any()                         # no gradient, no movement
 
