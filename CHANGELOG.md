@@ -4,7 +4,7 @@ Release notes for **mantissa-nn**, newest first.
 
 ---
 
-## v0.2.0 — unreleased
+## v0.2.0 (December 29, 2026)
 
 - `Layer` has one set of rules for scratch memory: one growing block per layer,
   gradients and inference outputs shared between layers, and no saved
