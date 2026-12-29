@@ -10,6 +10,7 @@ Release notes for **mantissa-nn**, newest first.
   where outputs are no longer needed. `minivgg` on CIFAR-10 trains in 76 MiB instead
   of 85, `alexnet_small` in 168 instead of 180, at the same speed and with the same
   weights. A layer's output is overwritten during the backward pass.
+- `conv2d_predict` in the numpy backend, as in mantissa-core 0.2.13.
 
 ## v0.2.0 (December 29, 2026)
 

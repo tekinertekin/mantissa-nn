@@ -88,6 +88,11 @@ def conv2d_forward(X, K, bias, Z, Y, n, in_c, in_h, in_w,
     return Y
 
 
+def conv2d_predict(X, K, bias, Y, *shape):
+    """conv2d_forward without Z; the engine spreads this one over more cores."""
+    return conv2d_forward(X, K, bias, None, Y, *shape)
+
+
 def conv2d_backward(X, K, Z, dY, dK, db, dX, n, in_c, in_h, in_w,
                     out_c, kh, kw, stride, pad, act):
     oh, ow = conv2d_out_hw(in_h, in_w, kh, kw, stride, pad)
