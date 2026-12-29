@@ -188,3 +188,8 @@ def softmax_xent(logits, labels, dlogits, n, classes):
 def sgd_update(W, dW, n, lr):
     Wv = W.reshape(-1)
     Wv -= lr * dW.reshape(-1)[:n]
+
+
+def sgd_update_list(Ws, dWs, lr):
+    for W, dW in zip(Ws, dWs):
+        sgd_update(W, dW, W.size, lr)

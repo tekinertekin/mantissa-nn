@@ -14,8 +14,11 @@ Release notes for **mantissa-nn**, newest first.
 - `mantissa_nn.batches`: the batching, input checks and chunked inference every
   model package used to carry a copy of.
 - Optional momentum in `Layer.step`.
-- `mantissa_nn.optim`: SGD and Adam behind one `make_optimizer`.
+- `mantissa_nn.optim`: SGD and Adam behind one `make_optimizer`. Plain SGD updates
+  all parameters in one call.
 - `batches.check_diverged` stops training that has run into nan or infinity.
+- The shared gradient buffers start at their final size, which saves the smaller
+  ones on the way there: 3 to 4 MiB on a Mini-VGG.
 - Initial weights are drawn in chunks: the same values, without a float64 copy of
   the whole layer.
 - The numpy backend's max pooling follows the engine on nan.

@@ -14,13 +14,19 @@ __all__ = ["SGD", "Adam", "make_optimizer"]
 
 
 class SGD:
-    """Plain or with momentum. The update itself is ``Layer.step``."""
+    """Plain or with momentum. With momentum the update is ``Layer.step``; without
+    it all parameters go to the backend in one call."""
 
     def __init__(self, layers, lr: float, momentum: float = 0.0):
         self.layers, self.lr, self.momentum = layers, lr, momentum
         forget_momentum(layers)
+        self._W = [getattr(layer, name) for layer in layers for name in layer.params]
+        self._dW = [getattr(layer, "d" + name) for layer in layers for name in layer.params]
 
     def step(self, backend) -> None:
+        if not self.momentum:
+            backend.sgd_update_list(self._W, self._dW, self.lr)
+            return
         for layer in self.layers:
             layer.step(backend, self.lr, self.momentum)
 
