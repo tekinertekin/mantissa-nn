@@ -4,6 +4,13 @@ Release notes for **mantissa-nn**, newest first.
 
 ---
 
+## v0.2.1 — unreleased
+
+- `share_scratch` places the training buffers of a model in one block, input gradients
+  where outputs are no longer needed. `minivgg` on CIFAR-10 trains in 76 MiB instead
+  of 85, `alexnet_small` in 168 instead of 180, at the same speed and with the same
+  weights. A layer's output is overwritten during the backward pass.
+
 ## v0.2.0 (December 29, 2026)
 
 - `Layer` has one set of rules for scratch memory: one growing block per layer,

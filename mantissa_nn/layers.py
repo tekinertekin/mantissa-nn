@@ -18,9 +18,9 @@ Steady-state training allocates nothing.
   y > 0 exactly when z > 0, so the backward pass is handed Y instead.
 - ``forward(..., train=False)`` keeps neither the input nor anything else a
   backward pass would want.
-- :func:`share_scratch` lets the layers of one model take turns on two input
-  gradient buffers and two inference buffers, since each is read only by the
-  next layer. Models call it from build().
+- :func:`share_scratch` puts the training buffers of one model in one block, input
+  gradients where outputs are no longer needed, and lets its layers take turns on two
+  inference buffers. Models call it from build().
 
 Parameter gradients (dW/db) are allocated once at build time.
 
@@ -110,20 +110,90 @@ class Scratch:
         return 0 if self._block is None else self._block.nbytes
 
 
+class _Arena:
+    """One block of memory in which several buffers have fixed places."""
+
+    def __init__(self):
+        self.per_sample = 0
+        self.block = np.empty(0, dtype=np.float32)
+
+    def reserve(self, samples: int):
+        if self.block.size < samples * self.per_sample:
+            self.block = np.empty(samples * self.per_sample, dtype=np.float32)
+        return self.block
+
+
+class _Place(Scratch):
+    """A Scratch whose memory is part of an arena, ``offset`` values per sample
+    from its start."""
+
+    def __init__(self, arena, size: int, offset: int):
+        super().__init__()
+        self._arena, self._size, self._offset = arena, size, offset
+
+    def get(self, shape):
+        view = self._views.get(shape)
+        if view is None or self._block is not self._arena.block:
+            count = int(np.prod(shape))
+            samples = count // self._size
+            block = self._arena.reserve(samples)
+            if self._block is not block or len(self._views) >= self._MAX_VIEWS:
+                self._views.clear()
+                self._block = block
+            at = samples * self._offset
+            view = self._views[shape] = block[at:at + count].reshape(shape)
+        return view
+
+
+def _place(buffers):
+    """Offsets for buffers given as (size, first, last), the two being the steps at
+    which a buffer is written first and read last. Buffers in use at the same time
+    must not overlap. Largest first, each into the lowest gap that holds it (greedy by
+    size; Pisarchyk & Lee, 2020, arXiv:2001.03288). Returns (offsets, total size)."""
+    offsets = [0] * len(buffers)
+    placed = []                                  # (offset, end, first, last)
+    for i in sorted(range(len(buffers)), key=lambda i: -buffers[i][0]):
+        size, first, last = buffers[i]
+        at = 0
+        for start, end, f, l in sorted(placed):
+            if f <= last and first <= l:         # in use at the same time
+                if start - at >= size:
+                    break
+                at = max(at, end)
+        offsets[i] = at
+        placed.append((at, at + size, first, last))
+    return offsets, max((end for _, end, _, _ in placed), default=0)
+
+
 def share_scratch(layers) -> None:
-    """Let consecutive layers alternate between two input-gradient buffers and
-    two inference buffers. Layers that only reshape pass their input through, so
-    they do not take a turn."""
-    dx = Scratch(), Scratch()
-    infer = Scratch(), Scratch()
-    turn = 0
-    for layer in layers:
-        if layer.is_view:
-            continue
-        layer._dx, layer._infer = dx[turn], infer[turn]
-        if layer is not layers[0]:             # the first one's dX is never asked for
-            dx[turn].per_sample = max(dx[turn].per_sample, int(np.prod(layer.in_shape)))
-        turn = 1 - turn
+    """Give the layers of a model common memory.
+
+    For training, the outputs and the input gradients get places in one block. The
+    outputs pile up on the way forward and are done with one by one on the way back,
+    where each input gradient is needed only until the layer below has read it, so
+    most gradients fit where outputs were. The backward pass therefore overwrites
+    what the forward pass left.
+
+    For inference, consecutive layers alternate between two buffers. Layers that only
+    reshape pass their input through and own nothing."""
+    layers = [layer for layer in layers if not layer.is_view]
+    arena, infer = _Arena(), (Scratch(), Scratch())
+    end = 2 * len(layers) - 1                    # layer i runs at i and at end - i
+    owners, buffers = [], []
+    for i, layer in enumerate(layers):
+        layer._infer = infer[i % 2]
+        wanted = [("_y", layer.out_shape, i, end - i)]
+        if _grad_reads_z(getattr(layer, "act", _ids.IDENTITY)):
+            wanted.append(("_z", layer.out_shape, i, end - i))
+        if i > 0:                                # the first one's dX is never asked for
+            wanted.append(("_dx", layer.in_shape, end - i, end - i + 1))
+        for name, shape, first, last in wanted:
+            size = int(np.prod(shape))
+            owners.append((layer, name, size))
+            buffers.append((-(-size // 16) * 16, first, last))   # whole cache lines
+    offsets, arena.per_sample = _place(buffers)
+    for (layer, name, size), offset in zip(owners, offsets):
+        setattr(layer, name, _Place(arena, size, offset))
 
 
 def forget_momentum(layers) -> None:

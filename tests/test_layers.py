@@ -7,7 +7,7 @@ import pytest
 
 from mantissa_nn import _numpy_backend as B
 from mantissa_nn.layers import (Dense, Flatten, Layer, forget_momentum,
-                                share_scratch)
+                                _place, share_scratch)
 
 
 def _built(layer, in_shape, seed=0):
@@ -125,6 +125,37 @@ def test_shared_scratch_gives_the_same_gradients():
 
     for a, b in zip(run(False), run(True)):
         assert np.array_equal(a, b)
+
+
+def test_buffers_in_use_together_do_not_overlap():
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        buffers = []
+        for _ in range(rng.integers(1, 12)):
+            first = int(rng.integers(0, 10))
+            buffers.append((int(rng.integers(1, 100)), first, first + int(rng.integers(0, 6))))
+        offsets, total = _place(buffers)
+        for i, (size, first, last) in enumerate(buffers):
+            assert 0 <= offsets[i] and offsets[i] + size <= total
+            for j, (size2, first2, last2) in enumerate(buffers[:i]):
+                if first <= last2 and first2 <= last:
+                    assert offsets[i] + size <= offsets[j] or offsets[j] + size2 <= offsets[i]
+        live = max(sum(s for s, a, b in buffers if a <= t <= b) for t in range(16))
+        assert live <= total <= sum(s for s, _, _ in buffers)
+
+
+def test_gradients_reuse_the_memory_of_outputs():
+    layers, shape = [Dense(64, act="relu") for _ in range(6)], (64,)
+    for l in layers:
+        shape = l.build(shape, np.random.default_rng(0))
+    share_scratch(layers)
+    out = _data(16, 64)
+    for l in layers:
+        out = l.forward(out, B)
+    grad = out.copy()
+    for l in reversed(layers):
+        grad = l.backward(grad, B, need_dx=l is not layers[0])
+    assert layers[0]._y._arena.block.nbytes == 7 * 16 * 64 * 4     # six outputs, one gradient
 
 
 def test_layer_base_is_abstract():
