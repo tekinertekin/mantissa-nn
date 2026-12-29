@@ -16,7 +16,7 @@ dependencies = [
     # _engine.py. Now published to PyPI, so this is a hard runtime dependency.
     # A sibling mantissa/ dev checkout is used when no mantissa-core is installed
     # (see _engine.load_mantissa).
-    "mantissa-core>=0.2.3",
+    "mantissa-core>=0.2.12",
 ]
 
 [project.optional-dependencies]

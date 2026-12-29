@@ -7,9 +7,8 @@ Resolution order (same as the rest of the family):
 
 Every engine call across the mantissa-nn family goes through the object
 returned by :func:`engine` — no other module imports mantissa. This base
-binding gates on the *dense* primitive (``linear_forward_batch``), which every
-model built on this package needs; the CNN feature gate
-(``conv2d_forward``) lives in :mod:`mantissa_cnn._engine`, layered on top.
+binding asks for the Adam update (``adam_update``), the newest primitive of this
+package; :mod:`mantissa_cnn._engine` layers its own check on top.
 :mod:`mantissa_nn._numpy_backend` implements the identical call signatures in
 pure numpy, so a model is backend-agnostic.
 """
@@ -23,7 +22,7 @@ from pathlib import Path
 MANTISSA_PIP_NAME = "mantissa-core"
 
 # Minimum engine release for the primitives this family relies on.
-MANTISSA_MIN_VERSION = "0.2.3"
+MANTISSA_MIN_VERSION = "0.2.12"
 
 # Sibling checkout when this repo lives next to mantissa/:
 #   <parent>/mantissa-nn/mantissa_nn/_engine.py  ->  <parent>/mantissa/python
@@ -62,17 +61,16 @@ def load_mantissa():
 
 
 def engine():
-    """Return the shared ``mantissa.Mantissa`` instance, gated on the dense API.
+    """Return the shared ``mantissa.Mantissa`` instance, gated on its features.
 
-    Feature detection: ``hasattr(tk, "linear_forward_batch")`` — the fully-
-    connected primitive Dense builds on. Raises ImportError when mantissa is
+    An engine without ``adam_update`` is older than MANTISSA_MIN_VERSION. Raises ImportError when mantissa is
     absent entirely, RuntimeError when the installed engine predates the
     primitives this package needs.
     """
     global _tk
     if _tk is None:
         tk = load_mantissa().Mantissa()
-        if not hasattr(tk, "linear_forward_batch"):
+        if not hasattr(tk, "adam_update"):
             raise RuntimeError(
                 f"mantissa >= {MANTISSA_MIN_VERSION} required — "
                 f"run: pip install --upgrade {MANTISSA_PIP_NAME}"

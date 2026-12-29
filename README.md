@@ -42,7 +42,7 @@ A layer's `forward(X, backend)` keeps what `backward` will need;
 purpose, sized for the largest batch, and `layers.share_scratch(stack)` lets the
 layers of a model reuse each other's.
 
-The default compute path is the mantissa C engine (>= 0.2.3); `backend="numpy"`
+The default compute path is the mantissa C engine (>= 0.2.12); `backend="numpy"`
 in the model packages selects the pure-numpy reference implementation.
 
 ## The mantissa family

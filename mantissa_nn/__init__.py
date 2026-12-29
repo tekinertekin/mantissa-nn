@@ -9,7 +9,7 @@ all on top of these. Datasets are each package's own concern, not shared here.
 >>> from mantissa_nn import layers
 >>> from mantissa_nn._engine import engine   # the shared mantissa.Mantissa
 
-The default compute path is the mantissa C engine (>= 0.2.1); the pure-numpy
+The default compute path is the mantissa C engine (>= 0.2.12); the pure-numpy
 backend (:mod:`mantissa_nn._numpy_backend`) has the identical call signatures
 and serves as the correctness oracle.
 """

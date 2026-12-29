@@ -7,7 +7,7 @@ import pytest
 import mantissa_nn._engine as eng
 
 MISSING_MSG = "mantissa is not installed — run: pip install mantissa-core"
-TOO_OLD_MSG = ("mantissa >= 0.2.3 required — "
+TOO_OLD_MSG = ("mantissa >= 0.2.12 required — "
                "run: pip install --upgrade mantissa-core")
 
 
@@ -24,7 +24,7 @@ def test_missing_mantissa_message_verbatim(monkeypatch, tmp_path):
 
 def test_too_old_mantissa_message_verbatim(monkeypatch):
     fake = types.ModuleType("mantissa")
-    fake.Mantissa = type("Mantissa", (), {})             # no linear_forward_batch
+    fake.Mantissa = type("Mantissa", (), {})             # no adam_update
     monkeypatch.setattr(eng, "_tk", None)
     monkeypatch.setitem(sys.modules, "mantissa", fake)
     with pytest.raises(RuntimeError) as exc:
@@ -36,7 +36,7 @@ def test_engine_memoizes_singleton(monkeypatch):
     calls = {"n": 0}
 
     class FakeMantissa:
-        def linear_forward_batch(self, *a, **k):
+        def adam_update(self, *a, **k):
             pass
 
     fake = types.ModuleType("mantissa")
