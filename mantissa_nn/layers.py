@@ -88,6 +88,7 @@ class Scratch:
 
     def __init__(self, dtype=np.float32):
         self._dtype = dtype
+        self.per_sample = 0         # the most values anyone will want per sample
         self._block = None
         self._views = {}
 
@@ -96,7 +97,8 @@ class Scratch:
         if view is None:
             size = int(np.prod(shape))
             if self._block is None or self._block.size < size:
-                self._block = np.empty(size, dtype=self._dtype)
+                self._block = np.empty(max(size, shape[0] * self.per_sample),
+                                       dtype=self._dtype)
                 self._views.clear()
             elif len(self._views) >= self._MAX_VIEWS:
                 self._views.clear()
@@ -119,6 +121,8 @@ def share_scratch(layers) -> None:
         if layer.is_view:
             continue
         layer._dx, layer._infer = dx[turn], infer[turn]
+        if layer is not layers[0]:             # the first one's dX is never asked for
+            dx[turn].per_sample = max(dx[turn].per_sample, int(np.prod(layer.in_shape)))
         turn = 1 - turn
 
 
