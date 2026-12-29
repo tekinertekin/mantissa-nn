@@ -17,7 +17,8 @@ other:
   identical call signatures in numpy, the correctness oracle;
 - the **fully-connected layers** `Dense` / `Flatten` and the `Layer` contract
   (`mantissa_nn.layers`).
-- SGD with optional momentum, and Adam (`mantissa_nn.optim`).
+- SGD with optional momentum, and Adam (`mantissa_nn.optim`), with a fixed learning
+  rate or one that rises first and falls at the end.
 
 Datasets are deliberately *not* here — each package owns and downloads its own,
 so they stay independent.

@@ -17,6 +17,8 @@ Release notes for **mantissa-nn**, newest first.
 - `mantissa_nn.optim`: SGD and Adam behind one `make_optimizer`. Plain SGD updates
   all parameters in one call.
 - `batches.check_diverged` stops training that has run into nan or infinity.
+- `make_optimizer(..., steps=n)` puts the learning rate on a ramp: up over the first
+  5% of the steps, down to zero over the second half.
 - The shared gradient buffers start at their final size, which saves the smaller
   ones on the way there: 3 to 4 MiB on a Mini-VGG.
 - Initial weights are drawn in chunks: the same values, without a float64 copy of

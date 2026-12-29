@@ -4,7 +4,7 @@ import pytest
 from mantissa_nn import _numpy_backend as B
 from mantissa_nn._engine import engine
 from mantissa_nn.layers import Dense
-from mantissa_nn.optim import SGD, Adam, make_optimizer
+from mantissa_nn.optim import SGD, Adam, make_optimizer, ramp
 
 
 def dense(units=3, inputs=4):
@@ -71,3 +71,30 @@ def test_make_optimizer_checks_its_arguments():
         make_optimizer("rmsprop", [dense()], 0.01)
     with pytest.raises(ValueError, match="momentum"):
         make_optimizer("adam", [dense()], 0.001, momentum=0.9)
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3, 19, 20, 21, 1000])
+def test_ramp_stays_positive_and_reaches_the_top(steps):
+    shares = [ramp(t, steps) for t in range(1, steps + 1)]
+    assert min(shares) > 0
+    assert max(shares) == 1.0
+    top = shares.index(1.0)
+    assert shares[:top + 1] == sorted(shares[:top + 1])
+    assert shares[top:] == sorted(shares[top:], reverse=True)
+    with pytest.raises(RuntimeError, match="planned for"):
+        ramp(steps + 1, steps)
+
+
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_steps_scale_the_learning_rate(name):
+    a, b = dense(), dense()
+    ramped = make_optimizer(name, [a], 0.1, steps=4)
+    for d in (a, b):
+        d.dW[...], d.db[...] = 1, 1
+    for _ in range(4):
+        before = a.W.copy()
+        ramped.step(B)
+    make_optimizer(name, [b], 0.05).step(B)      # the last of 4 steps is at half
+    np.testing.assert_allclose(before - a.W, 0.05, rtol=1e-3)
+    if name == "sgd":
+        np.testing.assert_allclose(before - a.W, dense().W - b.W, atol=1e-6)
