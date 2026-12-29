@@ -55,13 +55,20 @@ def _act_id(act: str) -> int:
     return _ACT_IDS[act]
 
 
+_INIT_CHUNK = 1 << 16       # values drawn at a time; numpy draws them in float64
+
+
 def _init_weights(rng, shape, fan_in, fan_out, act_id):
-    if act_id == _ids.RELU:                      # He normal
-        w = rng.normal(0.0, np.sqrt(2.0 / fan_in), size=shape)
-    else:                                        # Glorot uniform
-        limit = np.sqrt(6.0 / (fan_in + fan_out))
-        w = rng.uniform(-limit, limit, size=shape)
-    return np.ascontiguousarray(w, dtype=np.float32)
+    w = np.empty(shape, dtype=np.float32)
+    flat = w.reshape(-1)
+    for start in range(0, flat.size, _INIT_CHUNK):
+        part = flat[start:start + _INIT_CHUNK]
+        if act_id == _ids.RELU:                  # He normal
+            part[:] = rng.normal(0.0, np.sqrt(2.0 / fan_in), size=part.size)
+        else:                                    # Glorot uniform
+            limit = np.sqrt(6.0 / (fan_in + fan_out))
+            part[:] = rng.uniform(-limit, limit, size=part.size)
+    return w
 
 
 def _grad_reads_z(act_id: int) -> bool:

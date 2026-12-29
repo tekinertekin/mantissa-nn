@@ -154,3 +154,14 @@ def test_no_momentum_no_velocity():
     d.step(B, 0.1)
     assert not d._velocity
     assert d.param_count() == 15
+
+
+@pytest.mark.parametrize("act", ["relu", "tanh"])
+def test_init_in_chunks_draws_the_same_weights(act):
+    layer, rng = Dense(300, act=act), np.random.default_rng(5)
+    layer.build((700,), rng)                    # more than two chunks
+    ref = np.random.default_rng(5)
+    want = ref.normal(0.0, np.sqrt(2 / 700), (300, 700)) if act == "relu" else \
+        ref.uniform(-np.sqrt(6 / 1000), np.sqrt(6 / 1000), (300, 700))
+    assert np.array_equal(layer.W, want.astype(np.float32))
+    assert rng.random() == ref.random()
