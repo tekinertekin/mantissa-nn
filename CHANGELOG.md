@@ -4,7 +4,7 @@ Release notes for **mantissa-nn**, newest first.
 
 ---
 
-## v0.2.1 — unreleased
+## v0.2.1 (December 30, 2026)
 
 - `share_scratch` places the training buffers of a model in one block, input gradients
   where outputs are no longer needed. `minivgg` on CIFAR-10 trains in 76 MiB instead
