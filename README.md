@@ -30,6 +30,7 @@ Built on top of it:
 | [mantissa-cnn](https://github.com/tekinertekin/mantissa-cnn) | convolution + pooling layers, a CNN model zoo |
 | [mantissa-mlp](https://github.com/tekinertekin/mantissa-mlp) | the tabular training loop + tabular datasets |
 | [mantissa-rnn](https://github.com/tekinertekin/mantissa-rnn) | recurrent + embedding layers, a character-level language model |
+| [mantissa-gru](https://github.com/tekinertekin/mantissa-gru) | a gated recurrent layer on top of mantissa-rnn |
 | [mantissa-autoencoder](https://github.com/tekinertekin/mantissa-autoencoder) | encoder/decoder model + decoder layers |
 
 ```python
@@ -60,6 +61,7 @@ on — ⭐ marks where you are, and every other name links to its repo.
       - [mantissa-embed](https://github.com/tekinertekin/mantissa-embed) — CNN metric learning (image embeddings for similarity & retrieval)
     - [mantissa-mlp](https://github.com/tekinertekin/mantissa-mlp) — multilayer perceptrons, fully-connected nets
     - [mantissa-rnn](https://github.com/tekinertekin/mantissa-rnn) — a simple recurrent network for sequences
+      - [mantissa-gru](https://github.com/tekinertekin/mantissa-gru) — a gated recurrent unit
 
 
 ## Install
