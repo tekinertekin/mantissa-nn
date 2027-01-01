@@ -152,6 +152,14 @@ def maxpool2d_backward(dY, argmax, dX, n, c, in_h, in_w, out_h, out_w):
     np.add.at(dXv, (np.arange(n * c)[:, None], Av), dYv)
 
 
+def maxpool2d_grad(X, dY, dX, n, c, in_h, in_w, pool, stride):
+    """maxpool2d_backward for a forward pass that kept no argmax."""
+    oh, ow = (in_h - pool) // stride + 1, (in_w - pool) // stride + 1
+    argmax = np.empty((n, c, oh, ow), np.int32)
+    maxpool2d(X, np.empty(argmax.shape, X.dtype), argmax, n, c, in_h, in_w, pool, stride)
+    maxpool2d_backward(dY, argmax, dX, n, c, in_h, in_w, oh, ow)
+
+
 def linear_forward_batch(W, X, bias, Z, Y, n, out_dim, in_dim, act):
     Xv = X.reshape(n, in_dim)
     Wv = W.reshape(out_dim, in_dim)
