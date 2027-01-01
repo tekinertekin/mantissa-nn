@@ -239,3 +239,14 @@ def adam_update(W, dW, mean, square, n, step, lr, beta1=0.9, beta2=0.999, eps=1e
         np.multiply(m, rate, out=a)
         a /= b
         w -= a
+
+
+def adam_update_bf16(W, dW, mean, square, n, step, lr, beta1=0.9, beta2=0.999, eps=1e-8):
+    """adam_update with bfloat16 averages, the upper halves of float32 in uint16 arrays,
+    rounded up as often as the lost bits say."""
+    wide = [(a.astype(np.uint32) << 16).view(np.float32) for a in (mean, square)]
+    adam_update(W, dW, *wide, n, step, lr, beta1, beta2, eps)
+    noise = np.arange(n, dtype=np.uint32) * np.uint32(0x9E3779B1)
+    noise += np.uint32(step * 0xB5297A4D & 0xFFFFFFFF)
+    for narrow, a in zip((mean, square), wide):
+        narrow[...] = (a.view(np.uint32) + (noise >> 16).reshape(a.shape)) >> 16

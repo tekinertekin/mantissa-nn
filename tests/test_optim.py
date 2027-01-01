@@ -99,3 +99,26 @@ def test_steps_scale_the_learning_rate(name):
     np.testing.assert_allclose(before - a.W, 0.05, rtol=1e-3)
     if name == "sgd":
         np.testing.assert_allclose(before - a.W, dense().W - b.W, atol=1e-6)
+
+
+@pytest.mark.parametrize("backend", [B, engine().session()])
+def test_large_arrays_have_bfloat16_averages(backend, monkeypatch):
+    """Half the memory, and nearly the same weights after as many steps."""
+    def train():
+        d = dense(200, 100)
+        rng = np.random.default_rng(1)
+        opt = Adam([d], lr=0.01)
+        for _ in range(50):
+            d.dW[...] = rng.normal(0.2, size=d.dW.shape)
+            d.db[...] = 0
+            opt.step(backend)
+        return d, opt._state[0][2].dtype
+
+    start = dense(200, 100).W
+    wide, kind = train()
+    assert kind == np.float32
+    monkeypatch.setattr(Adam, "BF16_FROM", wide.W.size)
+    narrow, kind = train()
+    assert kind == np.uint16
+    assert np.linalg.norm(narrow.W - wide.W) < 0.01 * np.linalg.norm(wide.W - start)
+    assert not np.any(narrow.db) and np.array_equal(narrow.b, wide.b)
