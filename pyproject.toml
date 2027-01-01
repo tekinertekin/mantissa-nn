@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mantissa-nn"
-version = "0.2.1"
+version = "0.3.0"
 description = "Shared neural-net primitives (Dense, backends, engine binding) for the mantissa C engine"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -16,7 +16,7 @@ dependencies = [
     # _engine.py. Now published to PyPI, so this is a hard runtime dependency.
     # A sibling mantissa/ dev checkout is used when no mantissa-core is installed
     # (see _engine.load_mantissa).
-    "mantissa-core>=0.2.12",
+    "mantissa-core>=0.3.0",
 ]
 
 [project.optional-dependencies]

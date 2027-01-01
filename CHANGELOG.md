@@ -4,6 +4,17 @@ Release notes for **mantissa-nn**, newest first.
 
 ---
 
+## v0.3.0 (January 1, 2027)
+
+- `replay.Passes`: a training step is written down once and repeated without the Python
+  between the C calls. On an M4 covertype trains in 0.64 of the time, flat MNIST in 0.73,
+  higgsml in 0.79 and LeNet-5 in 0.88, with the same weights.
+- Adam keeps its averages in bfloat16 for arrays of 131,072 weights or more:
+  `alexnet_small` peaks at 185 MiB instead of 212, as fast and as accurate. Weights from
+  the same seed differ slightly from before.
+- `maxpool2d_grad` in the numpy backend.
+- Needs mantissa-core 0.3.0.
+
 ## v0.2.1 (December 30, 2026)
 
 - `share_scratch` places the training buffers of a model in one block, input gradients

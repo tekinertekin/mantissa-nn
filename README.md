@@ -41,9 +41,15 @@ from mantissa_nn._engine import engine     # the shared mantissa.Mantissa
 A layer's `forward(X, backend)` keeps what `backward` will need;
 `forward(X, backend, train=False)` keeps nothing. Scratch memory is one block per
 purpose, sized for the largest batch, and `layers.share_scratch(stack)` lets the
-layers of a model reuse each other's.
+layers of a model reuse each other's. One model is therefore for one thread at a time, in
+`predict` too; give each thread its own.
 
-The default compute path is the mantissa C engine (>= 0.2.12); `backend="numpy"`
+`replay.Passes` runs the forward and backward pass of a training loop. Every batch of one
+size makes the same C calls, so the first is written down and the others repeat it without
+the Python in between. A layer of your own is run as usual, unless its class says
+`only_calls = True`.
+
+The default compute path is the mantissa C engine (>= 0.3.0); `backend="numpy"`
 in the model packages selects the pure-numpy reference implementation.
 
 ## The mantissa family

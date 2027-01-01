@@ -7,8 +7,8 @@ Resolution order (same as the rest of the family):
 
 Every engine call across the mantissa-nn family goes through the object
 returned by :func:`engine` — no other module imports mantissa. This base
-binding asks for the Adam update (``adam_update``), the newest primitive of this
-package; :mod:`mantissa_cnn._engine` layers its own check on top.
+binding asks for the Adam update with bfloat16 averages (``adam_update_bf16``), the
+newest primitive of this package; :mod:`mantissa_cnn._engine` layers its own check on top.
 :mod:`mantissa_nn._numpy_backend` implements the identical call signatures in
 pure numpy, so a model is backend-agnostic.
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 MANTISSA_PIP_NAME = "mantissa-core"
 
 # Minimum engine release for the primitives this family relies on.
-MANTISSA_MIN_VERSION = "0.2.12"
+MANTISSA_MIN_VERSION = "0.3.0"
 
 # Sibling checkout when this repo lives next to mantissa/:
 #   <parent>/mantissa-nn/mantissa_nn/_engine.py  ->  <parent>/mantissa/python
@@ -63,14 +63,14 @@ def load_mantissa():
 def engine():
     """Return the shared ``mantissa.Mantissa`` instance, gated on its features.
 
-    An engine without ``adam_update`` is older than MANTISSA_MIN_VERSION. Raises ImportError when mantissa is
-    absent entirely, RuntimeError when the installed engine predates the
+    An engine without ``adam_update_bf16`` is older than MANTISSA_MIN_VERSION. Raises
+    ImportError when mantissa is absent entirely, RuntimeError when the installed engine predates the
     primitives this package needs.
     """
     global _tk
     if _tk is None:
         tk = load_mantissa().Mantissa()
-        if not hasattr(tk, "adam_update"):
+        if not hasattr(tk, "adam_update_bf16"):
             raise RuntimeError(
                 f"mantissa >= {MANTISSA_MIN_VERSION} required — "
                 f"run: pip install --upgrade {MANTISSA_PIP_NAME}"
