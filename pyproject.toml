@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mantissa-nn"
-version = "0.3.0"
+version = "0.3.1"
 description = "Shared neural-net primitives (Dense, backends, engine binding) for the mantissa C engine"
 readme = "README.md"
 requires-python = ">=3.9"

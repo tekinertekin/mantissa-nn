@@ -4,6 +4,12 @@ Release notes for **mantissa-nn**, newest first.
 
 ---
 
+## v0.3.1 (January 1, 2027)
+
+- The numpy backend's max pooling no longer finds the winners twice per training step.
+  0.3.0 did, and LeNet-5 trained up to a third slower in numpy for it. Same bits. The C engine
+  is not affected.
+
 ## v0.3.0 (January 1, 2027)
 
 - `replay.Passes`: a training step is written down once and repeated without the Python

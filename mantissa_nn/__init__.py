@@ -17,6 +17,6 @@ from ._engine import MANTISSA_MIN_VERSION, MANTISSA_PIP_NAME, engine, load_manti
 from .layers import Dense, Flatten, Layer
 from . import layers
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 __all__ = ["Layer", "Dense", "Flatten", "layers",
            "engine", "load_mantissa", "MANTISSA_PIP_NAME", "MANTISSA_MIN_VERSION"]
