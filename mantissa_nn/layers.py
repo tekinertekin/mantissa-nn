@@ -206,6 +206,8 @@ class Layer:
     """Base: build(in_shape, rng) -> out_shape; forward/backward/step."""
 
     is_view = False     # True: output is the input's own memory, reshaped
+    only_calls = False  # True: in training, all that changes from batch to batch happens
+                        # in backend calls (see replay.py); not inherited
     params = ()         # names of the trained arrays; the gradient of W is dW
 
     def __init__(self):
@@ -267,6 +269,7 @@ class Flatten(Layer):
     view both ways, no copies, no scratch."""
 
     is_view = True
+    only_calls = True
 
     def build(self, in_shape, rng):
         self.in_shape = tuple(in_shape)
@@ -288,6 +291,7 @@ class Dense(Layer):
     """
 
     params = ("W", "b")
+    only_calls = True
 
     def __init__(self, units: int, act: str = "identity"):
         super().__init__()
