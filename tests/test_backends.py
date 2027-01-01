@@ -146,3 +146,21 @@ def test_maxpool2d_nan_and_no_argmax():
     Y2 = np.empty_like(Y)
     B.maxpool2d(X, Y2, None, 1, 1, 4, 4, 2, 2)
     assert np.array_equal(Y, Y2, equal_nan=True)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("pool, stride, in_h, in_w", [
+    (2, 2, 6, 6), (2, 2, 5, 5), (3, 2, 7, 6), (1, 2, 5, 5), (2, 3, 8, 8)])
+def test_maxpool2d_grad_is_backward_without_argmax(pool, stride, in_h, in_w, dtype):
+    rng = np.random.default_rng(5)
+    n, c, oh, ow = 2, 3, (in_h - pool) // stride + 1, (in_w - pool) // stride + 1
+    X = rng.integers(-2, 3, (n, c, in_h, in_w)).astype(dtype)        # full of ties
+    X[0, 0, 1, 1] = np.nan
+    dY = rng.normal(size=(n, c, oh, ow)).astype(dtype)
+    dY[0, 1, 0, 0] = np.inf
+    argmax = np.empty(dY.shape, np.int32)
+    B.maxpool2d(X, np.empty_like(dY), argmax, n, c, in_h, in_w, pool, stride)
+    want, got = np.empty_like(X), np.empty_like(X)
+    B.maxpool2d_backward(dY, argmax, want, n, c, in_h, in_w, oh, ow)
+    B.maxpool2d_grad(X, dY, got, n, c, in_h, in_w, pool, stride)
+    assert got.tobytes() == want.tobytes()
