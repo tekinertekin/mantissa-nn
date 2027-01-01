@@ -125,22 +125,20 @@ def maxpool2d(X, Y, argmax, n, c, in_h, in_w, pool, stride):
     ow = (in_w - pool) // stride + 1
     Xv = X.reshape(n, c, in_h, in_w)
     Yv = Y.reshape(n, c, oh, ow)
-    if argmax is None:
-        argmax = np.empty(Yv.shape, dtype=np.int32)
-    Av = argmax.reshape(n, c, oh, ow)
+    Av = None if argmax is None else argmax.reshape(n, c, oh, ow)
     rows = (np.arange(oh) * stride)[:, None]
     cols = (np.arange(ow) * stride)[None, :]
     for i in range(pool):
         for j in range(pool):
             v = Xv[:, :, i:i + stride * oh:stride, j:j + stride * ow:stride]
-            flat = ((rows + i) * in_w + (cols + j)).astype(argmax.dtype)
             if i == 0 and j == 0:
                 Yv[...] = v
-                Av[...] = flat
+                m = True
             else:
-                m = (v > Yv) | (np.isnan(v) & ~np.isnan(Yv))
+                m = ~(v <= Yv) & (Yv == Yv)
                 np.copyto(Yv, v, where=m)
-                np.copyto(Av, np.broadcast_to(flat, Av.shape), where=m)
+            if Av is not None:
+                np.copyto(Av, (rows + i) * in_w + (cols + j), where=m, casting="same_kind")
     return Y
 
 
@@ -155,9 +153,22 @@ def maxpool2d_backward(dY, argmax, dX, n, c, in_h, in_w, out_h, out_w):
 def maxpool2d_grad(X, dY, dX, n, c, in_h, in_w, pool, stride):
     """maxpool2d_backward for a forward pass that kept no argmax."""
     oh, ow = (in_h - pool) // stride + 1, (in_w - pool) // stride + 1
-    argmax = np.empty((n, c, oh, ow), np.int32)
-    maxpool2d(X, np.empty(argmax.shape, X.dtype), argmax, n, c, in_h, in_w, pool, stride)
-    maxpool2d_backward(dY, argmax, dX, n, c, in_h, in_w, oh, ow)
+    Xv, dXv = (a.reshape(n, c, in_h, in_w) for a in (X, dX))
+    at = [np.s_[:, :, i:i + stride * oh:stride, j:j + stride * ow:stride]
+          for i in range(pool) for j in range(pool)]
+    best = Xv[at[0]].copy()
+    won = []                              # won[k]: entry k beat the ones before it
+    for k in at[1:]:
+        won.append(~(Xv[k] <= best) & (best == best))
+        np.copyto(best, Xv[k], where=won[-1])
+    dXv[...] = 0
+    left = dY.reshape(n, c, oh, ow) + 0   # the last one to win takes the gradient
+    bits = left.view(f"i{left.itemsize}")
+    for k, w in zip(at[:0:-1], won[::-1]):
+        w = w * bits.dtype.type(-1)       # masks: several times faster than np.where
+        dXv[k] += (bits & w).view(left.dtype)
+        bits &= ~w
+    dXv[at[0]] += left
 
 
 def linear_forward_batch(W, X, bias, Z, Y, n, out_dim, in_dim, act):
